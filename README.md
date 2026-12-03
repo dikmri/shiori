@@ -11,6 +11,7 @@ C++20 + GTK4 + WebKitGTK 6.0。レポート目録は
 - 目録の一覧・検索・選択でレポートを開く
 - 複数タブ、タブを閉じる、最後のタブを閉じると welcome に戻る
 - 戻る / 進む / 再読み込み / ブラウザで開く
+- 上下キー / PageUp / PageDown / Home / End でレポートをスクロール
 - ローカルの HTML ファイルを `Ctrl+O` で開く
 - 明暗テーマ。WebKit のページにも `color-scheme` を伝える
 - `Ctrl+W` 閉じる、`Ctrl+L` 検索、`Ctrl+R` 再読み込み、`Ctrl+Q` 終了
@@ -45,6 +46,7 @@ SHIORI_CATALOG=/path/to/catalog.ini ./build/shiori
 | `SHIORI_OPEN` | 起動時に開くレポート id / パス。カンマ区切りで複数 |
 | `SHIORI_SEARCH` | 検索語を入れて起動 |
 | `SHIORI_DARK=1` | 暗い配色 |
+| `SHIORI_SOFTWARE=1` | WebKit の GPU 描画を切る（描画が壊れるときの退避用） |
 | `SHIORI_HOLD_MS=60000` | 指定 ms 後に終了 |
 | `SHIORI_BENCH_STARTUP=1` | 最初のフレームで終了（起動計測） |
 | `SHIORI_QUIT_AFTER_LOAD=1` | 最初のページ読み込み完了で終了 |

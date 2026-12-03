@@ -1,14 +1,21 @@
 #include <gtk/gtk.h>
 
+#include <string_view>
+
 #include "app.hpp"
 #include "gtk_raii.hpp"
 
 int main(int argc, char** argv) {
-  if (g_getenv("WEBKIT_DISABLE_COMPOSITING_MODE") == nullptr) {
-    g_setenv("WEBKIT_DISABLE_COMPOSITING_MODE", "1", TRUE);
-  }
-  if (g_getenv("WEBKIT_DISABLE_DMABUF_RENDERER") == nullptr) {
-    g_setenv("WEBKIT_DISABLE_DMABUF_RENDERER", "1", TRUE);
+  const char* software_env = g_getenv("SHIORI_SOFTWARE");
+  const bool software = software_env != nullptr && *software_env != '\0' &&
+                        std::string_view(software_env) != "0";
+  if (software) {
+    if (g_getenv("WEBKIT_DISABLE_COMPOSITING_MODE") == nullptr) {
+      g_setenv("WEBKIT_DISABLE_COMPOSITING_MODE", "1", TRUE);
+    }
+    if (g_getenv("WEBKIT_DISABLE_DMABUF_RENDERER") == nullptr) {
+      g_setenv("WEBKIT_DISABLE_DMABUF_RENDERER", "1", TRUE);
+    }
   }
 
   shiori::GObjectPtr<GtkApplication> application(

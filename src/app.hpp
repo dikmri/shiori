@@ -64,6 +64,7 @@ class App {
   void reload_current();
   void reload_catalog();
   void focus_search();
+  [[nodiscard]] bool handle_scroll_key(guint keyval, GdkModifierType state);
   [[nodiscard]] WebKitWebView* current_view() const;
   [[nodiscard]] Tab* find_tab(WebKitWebView* view);
   [[nodiscard]] std::string current_uri() const;
@@ -91,6 +92,8 @@ class App {
   static void on_file_chosen(GObject* source, GAsyncResult* result, gpointer data);
   static gboolean on_key_pressed(GtkEventControllerKey* controller, guint keyval, guint keycode,
                                  GdkModifierType state, gpointer data);
+  static gboolean on_scroll_key_pressed(GtkEventControllerKey* controller, guint keyval,
+                                        guint keycode, GdkModifierType state, gpointer data);
   static gboolean on_first_tick(GtkWidget* widget, GdkFrameClock* clock, gpointer data);
   static gboolean on_hold_timeout(gpointer data);
   static void on_catalog_reload_clicked(GtkButton* button, gpointer data);

@@ -316,6 +316,28 @@ void set_label(GtkWidget* label, std::string_view text, const char* color) {
   return it != haystack.end();
 }
 
+[[nodiscard]] bool focus_is_text_input(GtkWidget* focus) {
+  for (GtkWidget* widget = focus; widget != nullptr; widget = gtk_widget_get_parent(widget)) {
+    if (GTK_IS_EDITABLE(widget)) return true;
+  }
+  return false;
+}
+
+gboolean focus_view_idle(gpointer data) {
+  auto* view = static_cast<WebKitWebView*>(data);
+  if (GTK_IS_WIDGET(view) && gtk_widget_get_root(GTK_WIDGET(view)) != nullptr) {
+    gtk_widget_grab_focus(GTK_WIDGET(view));
+  }
+  g_object_unref(view);
+  return G_SOURCE_REMOVE;
+}
+
+void focus_view_soon(WebKitWebView* view) {
+  if (view == nullptr) return;
+  g_object_ref(view);
+  g_idle_add(focus_view_idle, view);
+}
+
 }  // namespace
 
 App::App(GtkApplication* application)
@@ -625,6 +647,11 @@ void App::build_ui() {
   g_signal_connect(keys, "key-pressed", G_CALLBACK(on_key_pressed), this);
   gtk_widget_add_controller(window_.get(), keys);
 
+  GtkEventController* scroll_keys = gtk_event_controller_key_new();
+  gtk_event_controller_set_propagation_phase(scroll_keys, GTK_PHASE_CAPTURE);
+  g_signal_connect(scroll_keys, "key-pressed", G_CALLBACK(on_scroll_key_pressed), this);
+  gtk_widget_add_controller(window_.get(), scroll_keys);
+
   update_nav();
   set_theme(dark_);
 }
@@ -733,6 +760,8 @@ WebKitWebView* App::open_uri(std::string_view uri, std::string_view title) {
       const int page = gtk_notebook_page_num(GTK_NOTEBOOK(notebook_), GTK_WIDGET(tab.view));
       if (page >= 0) gtk_notebook_set_current_page(GTK_NOTEBOOK(notebook_), page);
       gtk_stack_set_visible_child_name(GTK_STACK(stack_), "tabs");
+      gtk_widget_grab_focus(GTK_WIDGET(tab.view));
+      focus_view_soon(tab.view);
       update_nav();
       return tab.view;
     }
@@ -749,8 +778,10 @@ WebKitWebView* App::add_tab(std::string_view uri, std::string_view title, bool l
   webkit_settings_set_enable_webgl(settings, env_flag("SHIORI_NO_WEBGL") ? FALSE : TRUE);
   webkit_settings_set_enable_media(settings, env_flag("SHIORI_NO_MEDIA") ? FALSE : TRUE);
   webkit_settings_set_enable_javascript(settings, env_flag("SHIORI_NO_JS") ? FALSE : TRUE);
-  webkit_settings_set_hardware_acceleration_policy(settings,
-                                                   WEBKIT_HARDWARE_ACCELERATION_POLICY_NEVER);
+  webkit_settings_set_enable_smooth_scrolling(settings, TRUE);
+  webkit_settings_set_hardware_acceleration_policy(
+      settings, env_flag("SHIORI_SOFTWARE") ? WEBKIT_HARDWARE_ACCELERATION_POLICY_NEVER
+                                             : WEBKIT_HARDWARE_ACCELERATION_POLICY_ALWAYS);
   WebKitWebView* view = WEBKIT_WEB_VIEW(webkit_web_view_new());
   webkit_web_view_set_settings(view, settings);
   if (WebKitWebContext* context = webkit_web_view_get_context(view); context != nullptr) {
@@ -794,6 +825,8 @@ WebKitWebView* App::add_tab(std::string_view uri, std::string_view title, bool l
   tabs_.push_back(Tab{view, label, std::string(uri)});
   gtk_notebook_set_current_page(GTK_NOTEBOOK(notebook_), page);
   gtk_stack_set_visible_child_name(GTK_STACK(stack_), "tabs");
+  gtk_widget_grab_focus(GTK_WIDGET(view));
+  focus_view_soon(view);
   if (load && !uri.empty()) webkit_web_view_load_uri(view, std::string(uri).c_str());
   apply_page_theme(view);
   update_nav();
@@ -961,6 +994,56 @@ void App::focus_search() {
   gtk_editable_select_region(GTK_EDITABLE(search_), 0, -1);
 }
 
+bool App::handle_scroll_key(guint keyval, GdkModifierType state) {
+  if ((state & (GDK_CONTROL_MASK | GDK_ALT_MASK | GDK_SUPER_MASK | GDK_META_MASK)) != 0) {
+    return false;
+  }
+  if (stack_ == nullptr ||
+      g_strcmp0(gtk_stack_get_visible_child_name(GTK_STACK(stack_)), "tabs") != 0) {
+    return false;
+  }
+  WebKitWebView* view = current_view();
+  if (view == nullptr) return false;
+  GtkWidget* focus = gtk_window_get_focus(GTK_WINDOW(window_.get()));
+  if (focus != nullptr) {
+    if (gtk_widget_is_ancestor(focus, GTK_WIDGET(view))) return false;
+    if (list_ != nullptr && gtk_widget_is_ancestor(focus, list_)) return false;
+    if (focus_is_text_input(focus)) return false;
+  }
+  const char* script = nullptr;
+  switch (keyval) {
+    case GDK_KEY_Up:
+    case GDK_KEY_KP_Up:
+      script = "window.scrollBy({top:-80,behavior:'smooth'})";
+      break;
+    case GDK_KEY_Down:
+    case GDK_KEY_KP_Down:
+      script = "window.scrollBy({top:80,behavior:'smooth'})";
+      break;
+    case GDK_KEY_Page_Up:
+    case GDK_KEY_KP_Page_Up:
+      script = "window.scrollBy({top:-window.innerHeight*0.85,behavior:'smooth'})";
+      break;
+    case GDK_KEY_Page_Down:
+    case GDK_KEY_KP_Page_Down:
+      script = "window.scrollBy({top:window.innerHeight*0.85,behavior:'smooth'})";
+      break;
+    case GDK_KEY_Home:
+    case GDK_KEY_KP_Home:
+      script = "window.scrollTo({top:0,behavior:'smooth'})";
+      break;
+    case GDK_KEY_End:
+    case GDK_KEY_KP_End:
+      script = "window.scrollTo({top:document.scrollingElement.scrollHeight,behavior:'smooth'})";
+      break;
+    default:
+      return false;
+  }
+  webkit_web_view_evaluate_javascript(view, script, -1, nullptr, nullptr, nullptr, nullptr,
+                                       nullptr);
+  return true;
+}
+
 void App::on_activate(GtkApplication* application, gpointer data) {
   (void)application;
   static_cast<App*>(data)->activate();
@@ -1049,6 +1132,10 @@ void App::on_notebook_switch(GtkNotebook* notebook, GtkWidget* page, guint page_
   App* app = static_cast<App*>(data);
   app->update_nav();
   app->update_window_title();
+  if (WebKitWebView* view = app->current_view(); view != nullptr) {
+    gtk_widget_grab_focus(GTK_WIDGET(view));
+    focus_view_soon(view);
+  }
 }
 
 void App::on_title_changed(GObject* object, GParamSpec* spec, gpointer data) {
@@ -1174,6 +1261,14 @@ gboolean App::on_key_pressed(GtkEventControllerKey* controller, guint keyval, gu
     return TRUE;
   }
   return FALSE;
+}
+
+gboolean App::on_scroll_key_pressed(GtkEventControllerKey* controller, guint keyval, guint keycode,
+                                    GdkModifierType state, gpointer data) {
+  (void)controller;
+  (void)keycode;
+  App* app = static_cast<App*>(data);
+  return app->handle_scroll_key(keyval, state) ? TRUE : FALSE;
 }
 
 gboolean App::on_first_tick(GtkWidget* widget, GdkFrameClock* clock, gpointer data) {
